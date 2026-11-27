@@ -1,11 +1,14 @@
 import logging
 import os
-from functools import wraps
-
 import click
+
+from functools import wraps, partial
 from core import cli, validate
 from multiprocessing import freeze_support
 from dotenv import load_dotenv
+import builtins
+import io
+from unittest.mock import patch
 
 command = cli.commands["validate"]
 original = command.callback
@@ -35,14 +38,54 @@ def wrapper(*args, ctx: click.Context, token: str | None, dotenv_path: str, **kw
         logger.error(
             "No API key found with either -t {token}, --token {token} or in .env with CLINLINE_TOKEN"
         )
-        ctx.exit()
+        ctx.exit(2)
 
-    return
-    validate(*args, **kwargs)
+    # API CALL HERE
+
+    target = os.path.abspath("resources/cache/rules.pkl")
+    memory_data = {}
+
+    with patch(
+        "builtins.open",
+        partial(
+            _intercept_open,
+            target=target,
+            memory_data=memory_data,
+        ),
+    ):
+        validate(*args, **kwargs)
+
+
+def _intercept_open(
+    file,
+    mode="r",
+    buffering=-1,
+    encoding=None,
+    errors=None,
+    newline=None,
+    closefd=True,
+    opener=None,
+    *,
+    target,
+    memory_data,
+):
+    path = os.path.abspath(os.fsdecode(file))
+    if path == target:
+        stream = io.BytesIO(memory_data)
+
+        if "b" in mode:
+            return stream
+
+        return io.TextIOWrapper(
+            stream, encoding=encoding, errors=errors, newline=newline
+        )
+
+    return builtins.open(
+        file, mode, buffering, encoding, errors, newline, closefd, opener
+    )
 
 
 command.callback = wrapper
-
 
 if __name__ == "__main__":
     freeze_support()
