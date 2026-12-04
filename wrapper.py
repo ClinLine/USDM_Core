@@ -10,11 +10,14 @@ from multiprocessing import freeze_support
 from unittest.mock import patch
 
 import click
+import requests
 import yaml
 from dotenv import load_dotenv
 
 from cdisc_rules_engine.enums.default_file_paths import DefaultFilePaths
 from core import cli
+
+from os.path import join
 
 command_validate = cli.commands["validate"]
 original_validate = command_validate.callback
@@ -53,10 +56,22 @@ def wrap_validate(
         )
         ctx.exit(2)
 
-    # TODO: API CALL HERE
-    memory_data: dict[str, str] = {}
+    response = requests.get(
+        "http://localhost:8080/packages", headers={"Authorization": f"Bearer {token}"}
+    )
 
-    rule_path = DefaultFilePaths.RULES_CACHE_FILE.value
+    if response.status_code != 200:
+        logger.error(
+            f"ClinLine API responded with error statuscode: {response.status_code}"
+        )
+        logger.error(f"With message: {response.content}")
+        ctx.exit(2)
+
+    memory_data: dict[str, dict[str, str]] = response.json()
+
+    rule_path = join(
+        DefaultFilePaths.CACHE.value, DefaultFilePaths.RULES_CACHE_FILE.value
+    )
     local_rules_path: tuple | None = kwargs.get("local_rules", None)
     if local_rules_path:
         if len(local_rules_path) > 0:
@@ -86,10 +101,16 @@ def _intercept_open(
     opener=None,
     *,
     target: str,
-    memory_data: dict[str, str],
+    memory_data: dict[str, dict[str, str]],
 ):
     # Not defining any functions inside of this function
     # Would be easier to write, but it feels like AI so I dont like it in my code.
+    targets = {
+        os.path.abspath(
+            join(DefaultFilePaths.CACHE.value, DefaultFilePaths.RULES_DICTIONARY.value)
+        ): "dictionary",
+        target: "rules",
+    }
 
     if not isinstance(file, (str, bytes, os.PathLike)):
         return original_open(
@@ -98,7 +119,7 @@ def _intercept_open(
 
     path = os.path.abspath(os.fsdecode(file))
 
-    if path != target and mode not in ["r", "rt", "tr", "rb", "br"]:
+    if path not in targets.keys() or mode not in ["r", "rt", "tr", "rb", "br"]:
         return original_open(
             file, mode, buffering, encoding, errors, newline, closefd, opener
         )
@@ -118,26 +139,27 @@ def _intercept_open(
     with original_open(
         file, mode, buffering, encoding, errors, newline, closefd, opener
     ) as origin_file:
+        logger = logging.getLogger("validator")
+
+        inject_data = memory_data.get(targets.get(path, ""), None)
+
+        if inject_data is None:
+            logger.error(f"Could not retrieve injectable data to inject into {target}")
+            exit(2)
 
         actual_encoding = getattr(origin_file, "encoding", None) or "utf-8"
 
         match extension:
             case ".pkl":
                 origin_data = pickle.load(origin_file)
-            case "json":
+            case ".json":
                 origin_data = json.load(origin_file)
             case ".yml" | ".yaml":
                 origin_data = yaml.safe_load(origin_file)
-            case _:
-                origin_data = None
 
         if not isinstance(origin_data, dict):
-            logger = logging.getLogger("validator")
-            logger.warning(f"Could not inject ClinLine rules into {target}")
-
-            return original_open(
-                file, mode, buffering, encoding, errors, newline, closefd, opener
-            )
+            logger.error(f"Could not inject ClinLine rules into {target}")
+            exit(2)
 
         origin_data.update(memory_data)
 
@@ -146,7 +168,7 @@ def _intercept_open(
         match extension:
             case ".pkl":
                 serialized = pickle.dumps(origin_data)
-            case "json":
+            case ".json":
                 serialized = json.dumps(origin_data).encode(actual_encoding)
             case ".yml" | ".yaml":
                 serialized = yaml.safe_dump(origin_data).encode(actual_encoding)
@@ -158,6 +180,11 @@ def _intercept_open(
         return io.TextIOWrapper(
             stream, encoding=encoding, errors=errors, newline=newline
         )
+
+
+def _wrap_update():
+    pass
+    # TODO: WRAP UPDATE FOR THE VALIDATION PACKAGES
 
 
 command_validate.callback = wrap_validate
