@@ -3,10 +3,11 @@ import io
 import json
 import logging
 import os
-import pathlib
 import pickle
+import re
 from functools import wraps, partial
 from multiprocessing import freeze_support
+import pathlib
 from unittest.mock import patch
 
 import click
@@ -15,14 +16,56 @@ import yaml
 from dotenv import load_dotenv
 
 from cdisc_rules_engine.enums.default_file_paths import DefaultFilePaths
-from core import cli
+from core import cli, load_custom_dotenv
 
 from os.path import join
 
-command_validate = cli.commands["validate"]
+command_validate = cli.commands.get("validate", None)
+if not command_validate:
+    logger = logging.getLogger("validator")
+    logger.error("Could not fetch validate command")
+    exit(2)
+
 original_validate = command_validate.callback
 
 original_open = builtins.open
+
+command_update_cache = cli.commands.get("update-cache", None)
+if not command_update_cache:
+    logger = logging.getLogger("validator")
+    logger.error("Could not fetch update command")
+    exit(2)
+
+original_update_cache = command_update_cache.callback
+
+API_URL = "http://localhost:8080/packages"
+
+
+def load_token(token: str | None, dotenv_path: str, logger) -> str:
+    if token is None:
+        load_dotenv(dotenv_path)
+        token = os.getenv("CLINLINE_TOKEN")
+
+    if token is None:
+        logger.error(
+            "No API key found with either -t {token}, --token {token} or in defined environment with key CLINLINE_TOKEN"
+        )
+        exit(2)
+
+    return token
+
+
+def request_data(token: str, path: str, logger, ctx) -> dict:
+    response = requests.get(f"{path}", headers={"Authorization": f"Bearer {token}"})
+
+    if response.status_code < 200 or response.status_code > 299:
+        logger.error(
+            f"ClinLine API responded with error statuscode: {response.status_code}"
+        )
+        logger.error(f"With message: {response.text}")
+        ctx.exit(2)
+
+    return response.json()
 
 
 click.option(
@@ -32,9 +75,9 @@ click.option(
     default=None,
     required=False,
     help=(
-        "When running the Wrapper, the JWT token given by ClinLine is expected as a parameter,\n"
-        "It can be given as an option with:  -t {token} or --token {token}.\n"
-        "Or can also be loaded into the function with a .env with CLINLINE_TOKEN={token}"
+        "When running the Wrapper, the JWT token given by ClinLine is expected as a parameter. "
+        "It can be given as an option with: -t, --token "
+        "or can also be loaded into the function with a .env with CLINLINE_TOKEN={token}"
     ),
 )(command_validate)
 
@@ -45,30 +88,17 @@ def wrap_validate(
     ctx: click.Context, *args, token: str | None, dotenv_path: str, **kwargs
 ):
     logger = logging.getLogger("validator")
+    token = load_token(token, dotenv_path, logger)
 
-    if token is None:
-        load_dotenv(dotenv_path)
-        token = os.getenv("CLINLINE_TOKEN")
+    memory_data = request_data(token, API_URL, logger, ctx)
 
-    if token is None:
+    memory_data_keys = memory_data.keys
+
+    if "dictionary" not in memory_data_keys or "rules" not in memory_data_keys:
         logger.error(
-            "No API key found with either -t {token}, --token {token} or in defined environment with key CLINLINE_TOKEN"
+            "ClinLine API responded with code 200 but received no dictionary or rules"
         )
         ctx.exit(2)
-
-    response = requests.get(
-        "http://localhost:8080/packages", headers={"Authorization": f"Bearer {token}"}
-    )
-
-    # todo make this shit more robust idiot
-    if response.status_code != 200:
-        logger.error(
-            f"ClinLine API responded with error statuscode: {response.status_code}"
-        )
-        logger.error(f"With message: {response.content}")
-        ctx.exit(2)
-
-    memory_data: dict[str, dict[str, str]] = response.json()
 
     rule_path = join(
         DefaultFilePaths.CACHE.value, DefaultFilePaths.RULES_CACHE_FILE.value
@@ -183,12 +213,86 @@ def _intercept_open(
         )
 
 
-def _wrap_update():
-    pass
-    # TODO: WRAP UPDATE FOR THE VALIDATION PACKAGES
+click.option(
+    "-t",
+    "--token",
+    type=str,
+    default=None,
+    required=False,
+    help=(
+        "When running the Wrapper, the JWT token given by ClinLine is expected as a parameter. "
+        "It can be given as an option with: -t, --token "
+        "or can also be loaded into the function with a .env with CLINLINE_TOKEN={token}"
+    ),
+)(command_update_cache)
+
+click.option(
+    "-dep",
+    "--dotenv-path",
+    required=False,
+    help="Path to .env file containing custom dotenv values",
+    callback=load_custom_dotenv,
+)(command_update_cache)
+
+click.option(
+    "-uc",
+    "--update-clinline",
+    default="y",
+    help="Update ClinLine related packages (default 'y' to enable, 'n' to disable or 'o' for only ClinLine packages)",
+)(command_update_cache)
+
+
+@wraps(original_update_cache)
+@click.pass_context
+def wrap_update(
+    ctx: click.Context,
+    *args,
+    token: str | None,
+    dotenv_path: str,
+    update_clinline: str,
+    cache_path: str,
+    **kwargs,
+):
+    should_update_clinline = update_clinline.lower() in ("y", "yes", "o", "only")
+    should_only_update_clinlie = update_clinline.lower() in ("o", "only")
+
+    if not should_update_clinline:
+        return ctx.invoke(original_update_cache, *args, **kwargs)
+
+    validation_package_directory = os.path.join(cache_path, "validation_packages")
+    logger = logging.getLogger("validator")
+    token = load_token(token, dotenv_path, logger)
+
+    logger.info("token loaded, trying API request")
+    response = request_data(token, API_URL + "/update", logger, ctx)
+
+    data: dict[str, dict[str, list]] = response.get("validation_packages", None)
+    if not data:
+        logger.error("No data inside of ClinLine API response")
+        ctx.exit(2)
+
+    logger.info("Data loaded, saving data into cache")
+    for key, value in data.items():
+        file_name = re.sub(r"[^a-zA-Z0-9_-]", "", key)
+        with open(f"{validation_package_directory}/{file_name}.pkl", "wb") as f:
+            pickle.dump({key: value}, f)
+            logger.info(
+                f"Wrote package: {key} to {validation_package_directory}/{file_name}.pkl"
+            )
+
+    logger.info("ClinLine package update finished.")
+    if not should_only_update_clinlie:
+        logger.info("Starting base update")
+        return ctx.invoke(original_update_cache, *args, cache_path=cache_path, **kwargs)
+
+    logger.info("Exiting")
+
+    # To satisfy my ide
+    return None
 
 
 command_validate.callback = wrap_validate
+command_update_cache.callback = wrap_update
 
 if __name__ == "__main__":
     freeze_support()
