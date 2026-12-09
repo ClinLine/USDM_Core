@@ -60,6 +60,7 @@ def wrap_validate(
         "http://localhost:8080/packages", headers={"Authorization": f"Bearer {token}"}
     )
 
+    # todo make this shit more robust idiot
     if response.status_code != 200:
         logger.error(
             f"ClinLine API responded with error statuscode: {response.status_code}"
