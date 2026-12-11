@@ -263,7 +263,7 @@ def wrap_update(
     logger = logging.getLogger("validator")
     token = load_token(token, dotenv_path, logger)
 
-    logger.info("token loaded, trying API request")
+    logger.debug("token loaded, trying API request")
     response = request_data(token, API_URL + "/update", logger, ctx)
 
     data: dict[str, dict[str, list]] = response.get("validation_packages", None)
@@ -271,23 +271,23 @@ def wrap_update(
         logger.error("No data inside of ClinLine API response")
         ctx.exit(2)
 
-    logger.info("Data loaded, saving data into cache")
+    logger.debug("Data loaded, saving data into cache")
     for key, value in data.items():
         file_name = re.sub(r"[^a-zA-Z0-9_-]", "", key)
         with open(f"{validation_package_directory}/{file_name}.pkl", "wb") as f:
             pickle.dump({key: value}, f)
-            logger.info(
+            logger.debug(
                 f"Wrote package: {key} to {validation_package_directory}/{file_name}.pkl"
             )
 
     logger.info("ClinLine package update finished.")
     if not should_only_update_clinlie:
-        logger.info("Starting base update")
+        logger.debug("Starting base update")
         return ctx.invoke(original_update_cache, *args, cache_path=cache_path, **kwargs)
 
-    logger.info("Exiting")
+    logger.debug("Exiting")
 
-    # To satisfy my ide
+    # To satisfy my IDE
     return None
 
 
