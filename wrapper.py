@@ -92,7 +92,7 @@ def wrap_validate(
 
     memory_data = request_data(token, API_URL, logger, ctx)
 
-    memory_data_keys = memory_data.keys
+    memory_data_keys = memory_data.keys()
 
     if "dictionary" not in memory_data_keys or "rules" not in memory_data_keys:
         logger.error(
