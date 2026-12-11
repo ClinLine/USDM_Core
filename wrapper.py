@@ -192,7 +192,7 @@ def _intercept_open(
             logger.error(f"Could not inject ClinLine rules into {target}")
             exit(2)
 
-        origin_data.update(memory_data)
+        origin_data.update(inject_data)
 
         # Before anyone says anything, should not be unsafe any check would be unreachable code at this point
         # Though if any changes are made do check if this is still true
