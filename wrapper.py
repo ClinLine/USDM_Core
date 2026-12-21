@@ -38,7 +38,7 @@ if not command_update_cache:
 
 original_update_cache = command_update_cache.callback
 
-API_URL = "http://localhost:8080/packages"
+API_URL = "http://api.clinline.org/packages"
 
 
 def load_token(token: str | None, dotenv_path: str, logger) -> str:
