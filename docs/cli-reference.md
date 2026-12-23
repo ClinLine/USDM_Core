@@ -48,6 +48,7 @@ python core.py validate --help
 | `-lr, --local-rules TEXT`               | Path to directory or file containing local rule YAML/JSON files.            |
 | `-cs, --custom-standard`                | Use a custom standard (uploaded to cache via `update-cache`).               |
 | `-cse, --custom-standard-encoding TEXT` | Encoding for custom standard JSON files (auto-detected if omitted).         |
+| `-vp, --validation-package TEXT`        | Specify validation package(s) to use. Repeatable.                           |
 
 ### Controlled Terminology
 

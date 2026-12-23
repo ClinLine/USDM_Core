@@ -691,7 +691,9 @@ def validate(  # noqa
             )
             ctx.exit(2)
 
+    cache_path: str = os.path.join(os.path.dirname(__file__), cache)
     used_packages: list[str] | None = None
+
     if validation_packages:
         if not rules:
             rules = tuple()
@@ -743,8 +745,6 @@ def validate(  # noqa
 
         used_packages = list(package_intersection)
         rules = tuple(filtered_core_ids)
-
-    cache_path: str = os.path.join(os.path.dirname(__file__), cache)
 
     if standard == "tig":
         if not substandard:
