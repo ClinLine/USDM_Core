@@ -596,7 +596,7 @@ def load_custom_dotenv_from_data_options(_ctx, _param, value):
     "-vp",
     "--validation-packages",
     required=False,
-    help="Filter rules by one or more validation packages from resources/cache/handbook_packages.json. Can be specified multiple times",
+    help="Filter rules by one or more validation packages from resources/cache/validation_packages Can be specified multiple times",
     multiple=True,
 )
 @click.pass_context
@@ -691,7 +691,9 @@ def validate(  # noqa
             )
             ctx.exit(2)
 
+    cache_path: str = os.path.join(os.path.dirname(__file__), cache)
     used_packages: list[str] | None = None
+
     if validation_packages:
         if not rules:
             rules = tuple()
@@ -743,8 +745,6 @@ def validate(  # noqa
 
         used_packages = list(package_intersection)
         rules = tuple(filtered_core_ids)
-
-    cache_path: str = os.path.join(os.path.dirname(__file__), cache)
 
     if standard == "tig":
         if not substandard:
@@ -1187,6 +1187,7 @@ def test_validate(filetype):
                     (),
                     None,
                     max_report_errors,
+                    None,
                     None,
                     None,
                     None,
