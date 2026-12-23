@@ -100,9 +100,13 @@ def wrap_validate(
         )
         ctx.exit(2)
 
-    rule_path = join(
-        DefaultFilePaths.CACHE.value, DefaultFilePaths.RULES_CACHE_FILE.value
-    )
+    cache: str | None = kwargs.get("cache", None)
+    if not cache:
+        cache = DefaultFilePaths.CACHE.value
+
+    cache_path: str = os.path.join(os.path.dirname(__file__), cache)
+
+    rule_path = join(cache_path, DefaultFilePaths.RULES_CACHE_FILE.value)
     local_rules_path: tuple | None = kwargs.get("local_rules", None)
     if local_rules_path:
         if len(local_rules_path) > 0:
@@ -172,7 +176,8 @@ def _intercept_open(
     ) as origin_file:
         logger = logging.getLogger("validator")
 
-        inject_data = memory_data.get(targets.get(path, ""), None)
+        current_target = targets.get(path, "")
+        inject_data = memory_data.get(current_target, None)
 
         if inject_data is None:
             logger.error(f"Could not retrieve injectable data to inject into {target}")
@@ -192,7 +197,12 @@ def _intercept_open(
             logger.error(f"Could not inject ClinLine rules into {target}")
             exit(2)
 
-        origin_data.update(inject_data)
+        if current_target == "dictionary":
+            for key, value in inject_data.items():
+                origin_data[key].extend(value)
+
+        else:
+            origin_data.update(inject_data)
 
         # Before anyone says anything, should not be unsafe any check would be unreachable code at this point
         # Though if any changes are made do check if this is still true
