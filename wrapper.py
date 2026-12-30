@@ -274,7 +274,10 @@ def wrap_update(
 
     validation_package_directory = os.path.join(cache_path, "validation_packages")
     logger = logging.getLogger("validator")
-    token = load_token(token, dotenv_path, logger)
+    token = load_token(token, dotenv_path)
+    if not token:
+        logger.error("No ClinLine token provided")
+        ctx.exit(2)
 
     logger.debug("token loaded, trying API request")
     response = request_data(token, API_URL + "/update", logger, ctx)
