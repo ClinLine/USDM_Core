@@ -14,6 +14,7 @@ import click
 import requests
 import yaml
 from dotenv import load_dotenv
+from jsonpath_ng.bin.jsonpath import print_matches
 
 from cdisc_rules_engine.enums.default_file_paths import DefaultFilePaths
 from core import cli, load_custom_dotenv
@@ -41,16 +42,10 @@ original_update_cache = command_update_cache.callback
 API_URL = "http://api.clinline.org/packages"
 
 
-def load_token(token: str | None, dotenv_path: str, logger) -> str:
+def load_token(token: str | None, dotenv_path: str) -> str | None:
     if token is None:
         load_dotenv(dotenv_path)
         token = os.getenv("CLINLINE_TOKEN")
-
-    if token is None:
-        logger.error(
-            "No API key found with either -t {token}, --token {token} or in defined environment with key CLINLINE_TOKEN"
-        )
-        exit(2)
 
     return token
 
@@ -88,7 +83,16 @@ def wrap_validate(
     ctx: click.Context, *args, token: str | None, dotenv_path: str, **kwargs
 ):
     logger = logging.getLogger("validator")
-    token = load_token(token, dotenv_path, logger)
+    token = load_token(token, dotenv_path)
+
+    if not token:
+        logger.warning(
+            "No API key found with either -t {token}, --token {token} or in defined environment with key CLINLINE_TOKEN"
+        )
+        logger.warning(
+            "Running original validate without ClinLine functionalities."
+        )
+        return ctx.invoke(original_validate, *args, dotenv_path=dotenv_path, **kwargs)
 
     memory_data = request_data(token, API_URL, logger, ctx)
 
@@ -199,8 +203,10 @@ def _intercept_open(
 
         if current_target == "dictionary":
             for key, value in inject_data.items():
-                origin_data[key].extend(value)
-
+                if origin_data.get(key, None):
+                    origin_data[key].extend(value)
+                else:
+                    origin_data[key] = value
         else:
             origin_data.update(inject_data)
 
