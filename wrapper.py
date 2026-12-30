@@ -14,7 +14,6 @@ import click
 import requests
 import yaml
 from dotenv import load_dotenv
-from jsonpath_ng.bin.jsonpath import print_matches
 
 from cdisc_rules_engine.enums.default_file_paths import DefaultFilePaths
 from core import cli, load_custom_dotenv
@@ -89,9 +88,7 @@ def wrap_validate(
         logger.warning(
             "No API key found with either -t {token}, --token {token} or in defined environment with key CLINLINE_TOKEN"
         )
-        logger.warning(
-            "Running original validate without ClinLine functionalities."
-        )
+        logger.warning("Running original validate without ClinLine functionalities.")
         return ctx.invoke(original_validate, *args, dotenv_path=dotenv_path, **kwargs)
 
     memory_data = request_data(token, API_URL, logger, ctx)
